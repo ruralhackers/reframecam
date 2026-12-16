@@ -1,10 +1,12 @@
 # ReFrame — production image. uv-based; runs uvicorn. In the default compose
 # stack it sits behind Caddy (see docker-compose.yml + Caddyfile).
-FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.11-trixie-slim
 
 # opencv-python-headless still needs libglib at runtime, even with no GUI.
+# `apt-get upgrade` pulls in the latest Debian security fixes on every build.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libglib2.0-0 \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends libglib2.0-0t64 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
