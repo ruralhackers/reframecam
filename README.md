@@ -81,6 +81,7 @@ read once at process boot; restart to apply changes.
 | `SUBMISSIONS_ENABLED`       | `false`       | Toggles the `/host` community submission form. `false` → `/host` 404s and its nav link + homepage setup section are hidden. |
 | `NEARBY_RADIUS_KM`          | `50`          | Radius for the "Nearby stations" section on each station page.                          |
 | `RATE_LIMIT_ENABLED`        | `true`        | Per-IP rate limiting on admin auth, uploads, and the `/host` form. Set `false` if a smarter limiter sits at the proxy/WAF layer (and for multi-worker deployments — the in-process limiter isn't shared across workers). |
+| `FORM_TOKEN_SECRET`         | _(unset)_     | Signs the `/host` form's anti-spam token. Unset → derived from `SMTP_PASSWORD`, or a random per-process key if that is unset too. Set it when running several workers, or if the SMTP password is guessable. The form needs JavaScript to send. |
 | `SMTP_HOST`                 | _(unset)_     | Outgoing mail host. Powers **both** the `/host` submission form and the admin-toggled per-upload notification email. Unset → both silently no-op (the `/host` form still works, it just emails nothing). |
 | `SMTP_PORT`                 | `587`         | SMTP port.                                                                              |
 | `SMTP_USERNAME`             | _(unset)_     | SMTP auth username. If empty, no login is attempted.                                    |

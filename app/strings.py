@@ -218,6 +218,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "host.error.invalid_email": (
             "No parece un correo válido. Revísalo e inténtalo de nuevo."
         ),
+        "host.error.token": (
+            "No hemos podido verificar el formulario, así que tu mensaje no se "
+            "ha enviado. Espera unos segundos y vuelve a pulsar Enviar, o "
+            "escríbenos a hello@ruralhackers.com."
+        ),
         "host.confirmation.heading": "Gracias. Te escribiremos.",
         "host.confirmation.body": (
             "Hemos recibido tu mensaje y te responderemos por correo. Puede "
@@ -485,6 +490,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "host.error.invalid_email": (
             "That doesn't look like a valid email. Check it and try again."
+        ),
+        "host.error.token": (
+            "We couldn't verify the form, so your message has not been sent. "
+            "Wait a few seconds and press Send again, or write to us at "
+            "hello@ruralhackers.com."
         ),
         "host.confirmation.heading": "Thanks. We'll be in touch.",
         "host.confirmation.body": (

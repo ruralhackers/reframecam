@@ -131,6 +131,87 @@ def test_rate_limit_returns_429_over_threshold(
     assert third.headers.get("Retry-After") == "60"
 
 
+@pytest.fixture
+def limiter_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Limiter on, empty, and driven by a clock the test can move."""
+    monkeypatch.setattr(
+        config,
+        "settings",
+        dataclasses.replace(config.settings, rate_limit_enabled=True),
+    )
+    now = [100_000.0]
+    monkeypatch.setattr(app_main.time, "monotonic", lambda: now[0])
+    app_main._rate_buckets.clear()
+
+    return now
+
+
+def _post_host(ip: str | None = None) -> int:
+    headers = {"CF-Connecting-IP": ip} if ip else {}
+    # An empty form: it reaches the limiter and sends nothing.
+    return client.post("/en/host", data={}, headers=headers).status_code
+
+
+def test_host_allows_five_posts_a_minute_per_ip(limiter_clock: list[float]) -> None:
+    assert [_post_host("203.0.113.1") for _ in range(5)] == [200] * 5
+    assert _post_host("203.0.113.1") == 429
+
+    limiter_clock[0] += 61
+    assert _post_host("203.0.113.1") == 200
+
+
+def test_host_keeps_the_hourly_ceiling(limiter_clock: list[float]) -> None:
+    for _ in range(2):
+        assert [_post_host("203.0.113.1") for _ in range(5)] == [200] * 5
+        limiter_clock[0] += 61
+
+    assert _post_host("203.0.113.1") == 429
+
+
+def test_host_limit_is_per_visitor_behind_cloudflare(
+    limiter_clock: list[float],
+) -> None:
+    for _ in range(5):
+        _post_host("203.0.113.1")
+
+    assert _post_host("203.0.113.1") == 429
+    assert _post_host("2001:db8::7") == 200
+
+
+def test_host_limit_ignores_a_cf_header_that_is_not_an_address(
+    limiter_clock: list[float],
+) -> None:
+    codes = [_post_host(f"junk-{n}") for n in range(6)]
+
+    assert codes[-1] == 429
+
+
+def test_admin_limit_ignores_the_cf_header(
+    limiter_clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(app_main, "_RATE_LIMITS", {"admin": (2, 60)})
+
+    codes = [
+        client.get(
+            "/admin/whatever/", headers={"CF-Connecting-IP": f"203.0.113.{n}"}
+        ).status_code
+        for n in range(3)
+    ]
+
+    assert codes[-1] == 429
+
+
+def test_rate_limiter_forgets_idle_addresses(limiter_clock: list[float]) -> None:
+    for n in range(20):
+        _post_host(f"203.0.113.{n}")
+    assert len(app_main._rate_buckets) == 20
+
+    limiter_clock[0] += 3601
+    _post_host("198.51.100.1")
+
+    assert list(app_main._rate_buckets) == [("host", "198.51.100.1")]
+
+
 # ---------------------------------------------------------------------------
 # Email-format / header-injection guard
 # ---------------------------------------------------------------------------

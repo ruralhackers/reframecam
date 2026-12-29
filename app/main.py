@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import ipaddress
 import logging
 import re
 import secrets as _secrets
@@ -40,7 +41,17 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import config, countries, db, photos, settings_store, storage, validation, views
+from app import (
+    config,
+    countries,
+    db,
+    form_token,
+    photos,
+    settings_store,
+    storage,
+    validation,
+    views,
+)
 from app.config import REPO_ROOT
 from app.email import send_submission, send_upload_notification
 from app.strings import other_lang, t
@@ -281,6 +292,15 @@ _RATE_LIMITS: dict[str, tuple[int, int]] = {
     "host": (10, 3600),    # 10 submissions / hour / IP
 }
 
+# Shorter bursts capped on top of the limits above. Each window here must be no
+# longer than the category's window in _RATE_LIMITS.
+_BURST_LIMITS: dict[str, tuple[int, int]] = {
+    "host": (5, 60),       # 5 submissions / minute / IP
+}
+
+_PRUNE_EVERY_SECONDS = 60
+_last_prune = 0.0
+
 # key = (category, client_ip) → list of request monotonic timestamps in-window.
 _rate_buckets: dict[tuple[str, str], list[float]] = {}
 
@@ -299,16 +319,46 @@ def _rate_category(request: Request) -> str | None:
     return None
 
 
+def _client_ip(request: Request, category: str) -> str:
+    """The address a request is counted against.
+
+    Behind Cloudflare the peer we see can be a Cloudflare edge shared by many
+    visitors, so the /host form counts by `CF-Connecting-IP`. Someone who
+    reaches the origin directly can forge that header, which is why the admin
+    and upload limits don't read it.
+    """
+    if category == "host":
+        try:
+            return str(ipaddress.ip_address(request.headers.get("cf-connecting-ip", "")))
+        except ValueError:
+            pass
+
+    return request.client.host if request.client else "-"
+
+
+def _prune_rate_buckets(now: float) -> None:
+    """Now and then, drop the addresses with nothing left inside their window."""
+    global _last_prune
+    if 0 <= now - _last_prune < _PRUNE_EVERY_SECONDS:
+        return
+    _last_prune = now
+    for key, bucket in list(_rate_buckets.items()):
+        window = _RATE_LIMITS.get(key[0], (0, 0))[1]
+        if not bucket or bucket[-1] <= now - window:
+            del _rate_buckets[key]
+
+
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
     if config.settings.rate_limit_enabled:
         category = _rate_category(request)
         if category is not None:
             limit, window = _RATE_LIMITS[category]
-            ip = request.client.host if request.client else "-"
+            ip = _client_ip(request, category)
             key = (category, ip)
             now = time.monotonic()
             cutoff = now - window
+            _prune_rate_buckets(now)
 
             bucket = _rate_buckets.get(key)
             if bucket is None:
@@ -317,15 +367,21 @@ async def rate_limit_middleware(request: Request, call_next):
             # Drop timestamps that have aged out of the window (in place).
             bucket[:] = [ts for ts in bucket if ts > cutoff]
 
-            if len(bucket) >= limit:
+            exceeded = (limit, window) if len(bucket) >= limit else None
+            burst = _BURST_LIMITS.get(category)
+            if exceeded is None and burst is not None:
+                if sum(ts > now - burst[1] for ts in bucket) >= burst[0]:
+                    exceeded = burst
+
+            if exceeded is not None:
                 _security_log.warning(
                     "rate limit hit: category=%s ip=%s limit=%d/%ds",
-                    category, ip, limit, window,
+                    category, ip, *exceeded,
                 )
                 return Response(
                     content="rate limit exceeded",
                     status_code=429,
-                    headers={"Retry-After": str(window)},
+                    headers={"Retry-After": str(exceeded[1])},
                 )
             bucket.append(now)
 
@@ -1731,6 +1787,17 @@ def _render_host(
     )
 
 
+@app.get("/api/form-token", include_in_schema=False)
+async def host_form_token() -> JSONResponse:
+    if not config.settings.submissions_enabled:
+        raise HTTPException(status_code=404)
+
+    return JSONResponse(
+        {"token": form_token.issue(int(time.time() * 1000))},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get("/{lang}/host", include_in_schema=False)
 @app.get("/{lang}/acoger", include_in_schema=False)
 async def host_form(request: Request, lang: str):
@@ -1751,6 +1818,7 @@ async def host_submit(
     notes: str = Form(default=""),
     interests: list[str] = Form(default=[]),
     website: str = Form(default=""),
+    token: str = Form(default=""),
 ):
     _check_host_access(request, lang)
 
@@ -1768,6 +1836,9 @@ async def host_submit(
         error_key = "host.error.missing"
     elif not _EMAIL_RE.match(email):
         error_key = "host.error.invalid_email"
+    elif not form_token.is_valid(token, int(time.time() * 1000)):
+        _submissions_log.info("submission without a valid form token — refused")
+        error_key = "host.error.token"
 
     if error_key is not None:
         return _render_host(

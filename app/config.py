@@ -78,6 +78,9 @@ class Settings:
     # the /host form). On by default; set RATE_LIMIT_ENABLED=false to disable
     # (e.g. when a smarter limiter sits at the proxy / WAF layer).
     rate_limit_enabled: bool
+    # Optional secret for the /host form token (see app/form_token.py, which
+    # falls back to the SMTP password).
+    form_token_secret: str
     # SMTP config for the submission-form mailer. Env-only (not committed) —
     # the file would otherwise leak host/recipient/etc. in a public repo.
     smtp: SmtpConfig
@@ -115,6 +118,7 @@ def _load() -> Settings:
             os.environ.get("NEARBY_RADIUS_KM") or str(DEFAULT_NEARBY_RADIUS_KM)
         ),
         rate_limit_enabled=_env_bool("RATE_LIMIT_ENABLED", True),
+        form_token_secret=os.environ.get("FORM_TOKEN_SECRET", "").strip(),
         smtp=SmtpConfig(
             host=os.environ.get("SMTP_HOST", ""),
             port=int(os.environ.get("SMTP_PORT") or str(DEFAULT_SMTP_PORT)),

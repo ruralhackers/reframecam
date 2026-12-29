@@ -25,6 +25,7 @@ services:
       SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-}
       SMTP_RECIPIENT: ${SMTP_RECIPIENT:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      FORM_TOKEN_SECRET: ${FORM_TOKEN_SECRET:-}
       BORDERLINE_LOG_PATH: ${BORDERLINE_LOG_PATH:-}
     volumes:
       - reframe-data:/data

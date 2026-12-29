@@ -6,13 +6,23 @@ segment, and the submission form.
 
 from __future__ import annotations
 
+import re
+import time
+from collections.abc import Callable
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app import form_token
 from app.main import app
 
 
 client = TestClient(app, follow_redirects=False)
+
+
+def _token(age_ms: int = 5_000) -> str:
+    """A token as the server would have signed it `age_ms` ago."""
+    return form_token.issue(int(time.time() * 1000) - age_ms)
 
 
 # The SMTP fake (`FakeSMTP`) and the `configure_smtp` fixture live in
@@ -151,6 +161,7 @@ def test_host_confirmation_renders(
             "name": "Alice",
             "email": "me@example.com",
             "location": "Catalonia, Spain",
+            "token": _token(),
         },
     )
 
@@ -216,6 +227,7 @@ def test_host_valid_submission_sends_email(
             "location": "Catalonia, Spain",
             "interests": ["have_location", "can_print"],
             "notes": "Happy to help.",
+            "token": _token(),
         },
     )
 
@@ -288,4 +300,85 @@ def test_host_invalid_email_shows_format_error(
     assert 'name="email"' in body
     # The submitted email is preserved so the user can correct it.
     assert f'value="{bad_email}"' in body
+    assert sent == []
+
+
+# ---------------------------------------------------------------------------
+# /host — signed time-trap token
+# ---------------------------------------------------------------------------
+
+
+def test_form_token_endpoint_issues_an_uncached_token() -> None:
+    before = int(time.time() * 1000)
+    resp = client.get("/api/form-token")
+
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    token = resp.json()["token"]
+    assert int(token.split(".")[0]) >= before
+    assert form_token.is_valid(token, int(time.time() * 1000) + 3_000)
+
+
+def test_form_token_endpoint_404_when_submissions_disabled(
+    set_submissions: Callable[[bool], None],
+) -> None:
+    set_submissions(False)
+
+    assert client.get("/api/form-token").status_code == 404
+
+
+def test_host_form_carries_the_token_field_and_script(
+    seeded_stations: list[str],
+) -> None:
+    body = client.get("/en/host").text
+
+    assert 'name="token"' in body
+    assert 'src="/static/js/form-token.js"' in body
+    assert client.get("/static/js/form-token.js").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("/en/host", "your message has not been sent"),
+        ("/es/acoger", "tu mensaje no se ha enviado"),
+    ],
+)
+@pytest.mark.parametrize(
+    "make_token",
+    [
+        lambda: None,
+        lambda: "",
+        lambda: "123.abc",
+        lambda: _token(age_ms=0),
+        lambda: _token(age_ms=2 * 60 * 60 * 1000 + 60_000),
+    ],
+    ids=["absent", "empty", "forged", "too-fresh", "expired"],
+)
+def test_host_bad_token_sends_nothing_and_keeps_the_input(
+    seeded_stations: list[str], configure_smtp, path: str, message: str, make_token
+) -> None:
+    sent = configure_smtp()
+    data = {
+        "name": "Alice Example",
+        "email": "me@example.com",
+        "location": "Catalonia, Spain",
+        "interests": ["can_print"],
+        "notes": "Happy to help.",
+    }
+    token = make_token()
+    if token is not None:
+        data["token"] = token
+
+    resp = client.post(path, data=data)
+
+    assert resp.status_code == 200
+    body = resp.text
+    assert message in body
+    assert "hello@ruralhackers.com" in body
+    assert 'value="Alice Example"' in body
+    assert 'value="me@example.com"' in body
+    assert 'value="Catalonia, Spain"' in body
+    assert "Happy to help." in body
+    assert re.search(r'value="can_print"\s+checked', body)
     assert sent == []

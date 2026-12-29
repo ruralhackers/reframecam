@@ -30,6 +30,7 @@ app/storage.py                  §7.1 four-function abstraction (local backend) 
 app/photos.py                   recent_active / most_recent / count_active / active_reference_set / all_active_chronological / admin_list / count_active_all_stations
 app/views.py                    view-model builders (landing/locations/station/admin/host) + path helpers (station_path, locations_path, host_path) + *_meta builders
 app/validation.py               §7.3 upload pipeline — HEIC transcode, EXIF orientation, captured_at, OpenCV checks, derivatives (viewer + thumb), idempotency
+app/form_token.py               server-signed timestamp for the /host form's time trap (`GET /api/form-token`, static/js/form-token.js)
 app/email.py                    SMTP send for the community submission form (background-task; logs failures to reframe.submissions)
 app/countries.py                ISO 3166-1 alpha-2 codes → {en, es} names + admin-dropdown helpers (location.country stores the code)
 app/settings_store.py           persistent key/value `setting` table — admin-toggleable runtime settings (distinct from deploy-time config.Settings)
@@ -67,6 +68,7 @@ static/js/home.js               hero-video parallax (rAF-throttled scroll handle
 static/js/reveal.js             homepage scroll-reveal + hero on-load cascade (toggles [data-revealed])
 static/js/viewer.js             timelapse viewer module (vanilla JS) + window.ReFrameViewer.append hook
 static/js/upload.js             upload state machine — picker → preview → uploading → validating → success/failure
+static/js/form-token.js         host-form time trap: fetches / renews the signed token, delays a too-early submit
 static/js/host.js               host-form client polish (email trim + inline format validation)
 static/js/locations-map.js      /locations Leaflet map — reads an inline JSON marker payload
 static/js/admin.js              admin confirm-dialog interception

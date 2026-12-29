@@ -155,6 +155,9 @@
           >{{ form_notes }}</textarea>
         </div>
 
+        {# Time trap: filled by form-token.js with a server-signed timestamp. #}
+        <input type="hidden" id="host-token" name="token" autocomplete="off" />
+
         {# Honeypot — hidden from people, tempting to bots. A POST with this
            field filled is treated as spam: the confirmation is shown but no
            email is sent. Not a translated UI string (never seen by a human). #}
@@ -192,4 +195,5 @@
 
 {% block scripts %}
 <script defer src="/static/js/host.js"></script>
+<script defer src="/static/js/form-token.js"></script>
 {% endblock %}
